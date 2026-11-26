@@ -1,0 +1,189 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-sans: "Poppins", system-ui, -apple-system, sans-serif;
+  --color-valle-blue: #1E3A8A;
+  --color-valle-green: #5FA82E;
+  --color-valle-gold: #D4A017;
+  --color-valle-cream: #FBF9F4;
+  --color-valle-sand: #F3EFE6;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #FBF9F4;
+    color: #172554;
+    overscroll-behavior-y: contain;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-serif);
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes cart-hop {
+  0% { transform: scale(1) translateY(0); }
+  30% { transform: scale(1.18) translateY(-4px); }
+  65% { transform: scale(0.95) translateY(1px); }
+  100% { transform: scale(1) translateY(0); }
+}
+
+@keyframes splash-arc-draw {
+  0% {
+    stroke-dashoffset: 460;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes splash-crest-3d {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) rotateX(18deg) scale(0.74) translateY(28px);
+    filter: blur(8px) brightness(0.7);
+  }
+  55% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(-2deg) scale(1.03) translateY(-2px);
+    filter: blur(0px) brightness(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) scale(1) translateY(0);
+    filter: blur(0px) brightness(1);
+  }
+}
+
+@keyframes splash-sun-rotate {
+  0% { transform: rotate(0deg) scale(0.95); opacity: 0.4; }
+  50% { transform: rotate(180deg) scale(1.06); opacity: 0.78; }
+  100% { transform: rotate(360deg) scale(0.95); opacity: 0.4; }
+}
+
+@keyframes splash-kenburns {
+  0% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(0, -1.2%, 0);
+  }
+}
+
+@keyframes splash-shine {
+  0% { transform: translateX(-160%) skewX(-22deg); }
+  100% { transform: translateX(280%) skewX(-22deg); }
+}
+
+@keyframes cow-stride {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  25% { transform: translateY(-2.5px) rotate(-1.5deg); }
+  50% { transform: translateY(0px) rotate(0.5deg); }
+  75% { transform: translateY(-2px) rotate(1.5deg); }
+}
+
+@keyframes cow-leg-front {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(12deg); }
+}
+
+@keyframes cow-leg-back {
+  0%, 100% { transform: rotate(12deg); }
+  50% { transform: rotate(-10deg); }
+}
+
+@keyframes cow-tail-swish {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(14deg); }
+}
+
+.animate-cart-hop {
+  animation: cart-hop 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-splash-arc {
+  stroke-dasharray: 460;
+  stroke-dashoffset: 460;
+  animation: splash-arc-draw 3.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-splash-logo {
+  animation: splash-crest-3d 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-splash-sun {
+  animation: splash-sun-rotate 26s linear infinite;
+}
+
+.animate-splash-kenburns {
+  animation: splash-kenburns 6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-splash-shine {
+  animation: splash-shine 2.8s ease-in-out 1.8s 1 forwards;
+}
+
+.animate-cow-stride {
+  animation: cow-stride 1s ease-in-out infinite;
+}
+
+.animate-cow-leg-a {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: cow-leg-front 1s ease-in-out infinite;
+}
+
+.animate-cow-leg-b {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: cow-leg-back 1s ease-in-out infinite;
+}
+
+.animate-cow-tail {
+  transform-box: fill-box;
+  transform-origin: top right;
+  animation: cow-tail-swish 1.3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cart-hop,
+  .animate-splash-arc,
+  .animate-splash-logo,
+  .animate-splash-sun,
+  .animate-splash-kenburns,
+  .animate-splash-shine,
+  .animate-cow-stride,
+  .animate-cow-leg-a,
+  .animate-cow-leg-b,
+  .animate-cow-tail {
+    animation: none !important;
+    opacity: 1 !important;
+    stroke-dashoffset: 0 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}

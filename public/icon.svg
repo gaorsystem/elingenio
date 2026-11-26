@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#152B68"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6D365"/>
+      <stop offset="100%" stop-color="#D4A017"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M56 382 Q160 326 268 358 T456 346 L456 456 Q456 456 56 456 Z" fill="#5FA82E" opacity="0.92"/>
+  <circle cx="256" cy="212" r="118" fill="#FBF9F4"/>
+  <path d="M180 245 L256 150 L332 245 Z" fill="url(#gold)"/>
+  <circle cx="238" cy="215" r="12" fill="#FBF9F4"/>
+  <circle cx="276" cy="222" r="9" fill="#FBF9F4"/>
+  <circle cx="256" cy="190" r="8" fill="#FBF9F4"/>
+  <text x="256" y="422" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="44" fill="#FFFFFF">EL INGENIO</text>
+</svg>
