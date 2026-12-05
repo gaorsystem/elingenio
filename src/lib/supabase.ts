@@ -51,6 +51,7 @@ export function isSafeAssetUrl(raw: string): boolean {
   const val = raw.trim();
   if (!val) return true;
   if (val.startsWith('/') && !val.startsWith('//')) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp|avif);base64,[a-zA-Z0-9+/=]+$/.test(val)) return true;
   try {
     const parsed = new URL(val);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';

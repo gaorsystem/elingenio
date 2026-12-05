@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
+import { addDemoOrder, getDemoProducts, getDemoSettings } from './lib/demoStore';
 import {
   createOrderRecord,
   fetchLiveProducts,
@@ -2007,9 +2008,16 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Cargar catálogo y configuración en vivo desde Supabase (con respaldo local)
+  // Cargar catálogo y configuración en vivo (Supabase o modo demo en sesión)
   useEffect(() => {
-    if (!isSupabaseConfigured()) return;
+    if (!isSupabaseConfigured()) {
+      setCatalogProducts(
+        getDemoProducts(DEFAULT_PRODUCTS).filter((p) => p.active !== false)
+      );
+      setStoreSettings(getDemoSettings(DEFAULT_SETTINGS));
+      return;
+    }
+
     let mounted = true;
     (async () => {
       try {
@@ -2025,7 +2033,7 @@ export default function App() {
           setStoreSettings(liveSettings);
         }
       } catch {
-        // Mantener respaldo local si Supabase aún no está inicializado
+        // Mantener respaldo local si aún no hay datos remotos
       }
     })();
     return () => {
@@ -2381,6 +2389,26 @@ export default function App() {
         total: cartSummary.total,
         hasConsultItems: cartSummary.hasConsultItems,
       });
+      if (!isSupabaseConfigured()) {
+        addDemoOrder({
+          id: `demo_${Date.now()}`,
+          orderCode: res.orderCode,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          customerAddress: customerAddress.trim(),
+          orderMode: mode,
+          voucherType,
+          rucNumber: voucherType === 'Factura' ? rucNumber.trim() : null,
+          notes: notes.trim() || null,
+          items: orderItems,
+          subtotal: cartSummary.subtotal,
+          shipping: cartSummary.shipping,
+          total: cartSummary.total,
+          hasConsultItems: cartSummary.hasConsultItems,
+          status: 'Pendiente de Yape',
+          createdAt: new Date().toISOString(),
+        });
+      }
       generatedCode = res.orderCode;
       setLastOrderCode(res.orderCode);
     } catch {

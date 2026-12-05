@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
-  Database,
   Edit3,
   Eye,
   EyeOff,
@@ -19,9 +18,21 @@ import {
   ShoppingBag,
   Sparkles,
   Trash2,
+  TrendingUp,
+  Truck,
   Upload,
   X,
 } from 'lucide-react';
+import {
+  deleteDemoOrder,
+  getDemoOrders,
+  getDemoProducts,
+  getDemoSettings,
+  readImageFileAsDataUrl,
+  saveDemoProducts,
+  saveDemoSettings,
+  updateDemoOrderStatus,
+} from '../lib/demoStore';
 import {
   bulkSeedProducts,
   checkIsAdminUser,
@@ -262,6 +273,18 @@ export function AdminPanel({
     setLoadingProducts(true);
     setLoadingOrders(true);
     try {
+      if (!configured) {
+        const demoProds = getDemoProducts(defaultProducts);
+        const demoOrds = getDemoOrders();
+        const demoSets = getDemoSettings(defaultSettings);
+        setProducts(demoProds);
+        onCatalogSynced(demoProds.filter((p) => p.active !== false));
+        setOrders(demoOrds);
+        setSettingsForm(demoSets);
+        onSettingsUpdated(demoSets);
+        return;
+      }
+
       const [dbProducts, dbOrders, dbSettings] = await Promise.all([
         fetchLiveProducts(true),
         fetchOrders(),
@@ -278,15 +301,23 @@ export function AdminPanel({
     } catch (err) {
       showStatus(
         'err',
-        err instanceof Error ? err.message : 'No se pudieron cargar los datos de Supabase.'
+        err instanceof Error ? err.message : 'No se pudieron cargar los datos del panel.'
       );
     } finally {
       setLoadingProducts(false);
       setLoadingOrders(false);
     }
-  }, [onCatalogSynced, onSettingsUpdated, showStatus]);
+  }, [configured, defaultProducts, defaultSettings, onCatalogSynced, onSettingsUpdated, showStatus]);
 
   useEffect(() => {
+    if (!configured) {
+      setUserEmail('gaorsystem@gmail.com');
+      setIsAdmin(true);
+      setAuthChecking(false);
+      void loadAdminData();
+      return;
+    }
+
     const client = getSupabaseClient();
     if (!client) {
       setAuthChecking(false);
@@ -342,7 +373,7 @@ export function AdminPanel({
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [loadAdminData]);
+  }, [configured, loadAdminData]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,9 +396,7 @@ export function AdminPanel({
         const ok = await checkIsAdminUser();
         setIsAdmin(ok);
         if (!ok) {
-          setAuthError(
-            'Tu usuario inició sesión, pero no está autorizado en la tabla admin_users de Supabase.'
-          );
+          setAuthError('Esta cuenta no tiene permisos de administrador.');
         } else {
           await loadAdminData();
         }
@@ -378,6 +407,10 @@ export function AdminPanel({
   };
 
   const handleSignOut = async () => {
+    if (!configured) {
+      onBackToStore();
+      return;
+    }
     const client = getSupabaseClient();
     if (client) {
       await client.auth.signOut();
@@ -390,6 +423,18 @@ export function AdminPanel({
   const handleSeedInitialCatalog = async () => {
     setSeedingCatalog(true);
     try {
+      if (!configured) {
+        const seeded = defaultProducts.map((p, idx) => ({
+          ...p,
+          active: true,
+          sortOrder: idx,
+        }));
+        saveDemoProducts(seeded);
+        setProducts(seeded);
+        onCatalogSynced(seeded);
+        showStatus('ok', `Catálogo actualizado (${seeded.length} productos).`);
+        return;
+      }
       await bulkSeedProducts(defaultProducts);
       await loadAdminData();
       showStatus('ok', `Catálogo sincronizado (${defaultProducts.length} productos guardados).`);
@@ -408,9 +453,11 @@ export function AdminPanel({
     if (!file || !editingForm) return;
     setUploadingPhoto(true);
     try {
-      const publicUrl = await uploadStoreImage(file, 'products');
+      const publicUrl = configured
+        ? await uploadStoreImage(file, 'products')
+        : await readImageFileAsDataUrl(file);
       setEditingForm((prev) => (prev ? { ...prev, image: publicUrl } : prev));
-      showStatus('ok', 'Imagen subida correctamente a Supabase Storage.');
+      showStatus('ok', 'Imagen cargada correctamente.');
     } catch (err) {
       showStatus('err', err instanceof Error ? err.message : 'No se pudo subir la imagen.');
     } finally {
@@ -486,10 +533,23 @@ export function AdminPanel({
 
     setSavingProduct(true);
     try {
+      if (!configured) {
+        const exists = products.some((p) => p.id === item.id);
+        const nextProducts = exists
+          ? products.map((p) => (p.id === item.id ? item : p))
+          : [item, ...products];
+        saveDemoProducts(nextProducts);
+        setProducts(nextProducts);
+        onCatalogSynced(nextProducts.filter((p) => p.active !== false));
+        setEditingForm(null);
+        showStatus('ok', 'Producto guardado y publicado en la tienda.');
+        return;
+      }
+
       await upsertProductRecord(item, editingForm.sortOrder);
       setEditingForm(null);
       await loadAdminData();
-      showStatus('ok', 'Producto guardado en Supabase.');
+      showStatus('ok', 'Producto guardado y publicado en la tienda.');
     } catch (err) {
       showStatus('err', err instanceof Error ? err.message : 'Error al guardar el producto.');
     } finally {
@@ -500,6 +560,20 @@ export function AdminPanel({
   const handleToggleActive = async (p: ProductItem) => {
     const nextActive = p.active === false;
     try {
+      if (!configured) {
+        const nextProducts = products.map((item) =>
+          item.id === p.id ? { ...item, active: nextActive } : item
+        );
+        saveDemoProducts(nextProducts);
+        setProducts(nextProducts);
+        onCatalogSynced(nextProducts.filter((item) => item.active !== false));
+        showStatus(
+          'ok',
+          nextActive ? `${p.name} ahora es visible en la tienda.` : `${p.name} ocultado del catálogo.`
+        );
+        return;
+      }
+
       await toggleProductActive(p.id, nextActive);
       await loadAdminData();
       showStatus(
@@ -513,6 +587,16 @@ export function AdminPanel({
 
   const handleDeleteProduct = async (id: string) => {
     try {
+      if (!configured) {
+        const nextProducts = products.filter((item) => item.id !== id);
+        saveDemoProducts(nextProducts);
+        setProducts(nextProducts);
+        onCatalogSynced(nextProducts.filter((item) => item.active !== false));
+        setConfirmDeleteProdId(null);
+        showStatus('ok', 'Producto eliminado del catálogo.');
+        return;
+      }
+
       await deleteProductRecord(id);
       setConfirmDeleteProdId(null);
       await loadAdminData();
@@ -524,6 +608,13 @@ export function AdminPanel({
 
   const handleOrderStatusChange = async (orderId: string, status: OrderStatus) => {
     try {
+      if (!configured) {
+        const updated = updateDemoOrderStatus(orderId, status);
+        setOrders(updated);
+        showStatus('ok', `Estado actualizado a "${status}".`);
+        return;
+      }
+
       await updateOrderStatus(orderId, status);
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
       showStatus('ok', `Estado actualizado a "${status}".`);
@@ -534,6 +625,14 @@ export function AdminPanel({
 
   const handleDeleteOrder = async (orderId: string) => {
     try {
+      if (!configured) {
+        const updated = deleteDemoOrder(orderId);
+        setOrders(updated);
+        setConfirmDeleteOrderId(null);
+        showStatus('ok', 'Pedido eliminado.');
+        return;
+      }
+
       await deleteOrderRecord(orderId);
       setConfirmDeleteOrderId(null);
       setOrders((prev) => prev.filter((o) => o.id !== orderId));
@@ -548,9 +647,11 @@ export function AdminPanel({
     if (!file) return;
     setUploadingQr(true);
     try {
-      const publicUrl = await uploadStoreImage(file, 'yape');
+      const publicUrl = configured
+        ? await uploadStoreImage(file, 'yape')
+        : await readImageFileAsDataUrl(file);
       setSettingsForm((prev) => ({ ...prev, yapeQrImage: publicUrl }));
-      showStatus('ok', 'QR de Yape subido. Presiona "Guardar configuración" para publicar.');
+      showStatus('ok', 'QR de Yape cargado. Presiona "Guardar configuración" para publicar.');
     } catch (err) {
       showStatus('err', err instanceof Error ? err.message : 'Error al subir imagen QR.');
     } finally {
@@ -567,6 +668,13 @@ export function AdminPanel({
     }
     setSavingSettings(true);
     try {
+      if (!configured) {
+        saveDemoSettings(settingsForm);
+        onSettingsUpdated(settingsForm);
+        showStatus('ok', 'Configuración guardada y aplicada en la tienda.');
+        return;
+      }
+
       await saveStoreSettings(settingsForm);
       onSettingsUpdated(settingsForm);
       showStatus('ok', 'Configuración guardada y aplicada a la tienda.');
@@ -609,60 +717,21 @@ export function AdminPanel({
     [orders]
   );
 
-  // Vista cuando faltan variables de entorno de Supabase
-  if (!configured) {
-    return (
-      <div className="min-h-screen bg-[#FBF9F4] text-[#172554] px-4 py-8 sm:py-12">
-        <div className="max-w-2xl mx-auto space-y-6">
-          <div className="flex items-center justify-between gap-4">
-            <img src={logoUrl} alt="El Ingenio del Valle Azul" className="h-12 w-auto" />
-            <button
-              type="button"
-              onClick={onBackToStore}
-              className="px-4 py-2 rounded-xl bg-[#1E3A8A] text-white text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Volver a la tienda</span>
-            </button>
-          </div>
+  const visibleProductsCount = useMemo(
+    () => products.filter((p) => p.active !== false).length,
+    [products]
+  );
 
-          <div className="bg-white rounded-2xl border border-[#1E3A8A]/15 shadow-sm p-6 sm:p-8 space-y-5">
-            <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-xl bg-[#1E3A8A]/10 text-[#1E3A8A] flex items-center justify-center shrink-0">
-                <Database className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="font-display text-2xl font-bold text-[#1E3A8A]">
-                  Conecta tu proyecto de Supabase
-                </h1>
-                <p className="text-sm text-[#475569] mt-1">
-                  El panel administrativo ya está listo. Solo falta conectar las credenciales de tu proyecto Supabase en tus variables de entorno.
-                </p>
-              </div>
-            </div>
+  const activeSalesTotal = useMemo(
+    () =>
+      orders
+        .filter((o) => o.status !== 'Cancelado')
+        .reduce((acc, o) => acc + (Number(o.total) || 0), 0),
+    [orders]
+  );
 
-            <ol className="space-y-3 text-xs sm:text-sm text-[#334155] bg-[#FBF9F4] rounded-xl p-4 sm:p-5 border border-[#1E3A8A]/10">
-              <li>
-                <strong className="text-[#1E3A8A]">1. Ejecuta el SQL de tablas y seguridad:</strong> En tu panel de Supabase abre <strong>SQL Editor</strong>, pega el contenido del archivo <code className="px-1.5 py-0.5 rounded bg-white border">supabase.sql</code> del repositorio y presiona <strong>Run</strong>.
-              </li>
-              <li>
-                <strong className="text-[#1E3A8A]">2. Crea tu usuario administrador:</strong> En <strong>Authentication → Users → Add user</strong> crea la cuenta con <code className="px-1.5 py-0.5 rounded bg-white border">gaorsystem@gmail.com</code> y tu contraseña.
-              </li>
-              <li>
-                <strong className="text-[#1E3A8A]">3. Agrega las variables de entorno:</strong> En Vercel (Settings → Environment Variables) y en tu archivo <code className="px-1.5 py-0.5 rounded bg-white border">.env</code> local agrega <code className="px-1.5 py-0.5 rounded bg-white border">VITE_SUPABASE_URL</code> y <code className="px-1.5 py-0.5 rounded bg-white border">VITE_SUPABASE_ANON_KEY</code>.
-              </li>
-              <li>
-                <strong className="text-[#1E3A8A]">4. Importa tus productos con 1 clic:</strong> Apenas inicies sesión aquí en <code className="px-1.5 py-0.5 rounded bg-white border">/admin</code>, usa el botón <strong>Importar catálogo inicial</strong>.
-              </li>
-            </ol>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Pantalla de verificación inicial
-  if (authChecking) {
+  // Pantalla de verificación inicial (solo en producción autenticada)
+  if (configured && authChecking) {
     return (
       <div className="min-h-screen bg-[#FBF9F4] flex flex-col items-center justify-center p-6 text-center">
         <img src={logoUrl} alt="El Ingenio" className="h-14 w-auto mb-4" />
@@ -671,8 +740,8 @@ export function AdminPanel({
     );
   }
 
-  // Pantalla de inicio de sesión Admin
-  if (!userEmail || !isAdmin) {
+  // Pantalla de inicio de sesión Admin (en producción autenticada)
+  if (configured && (!userEmail || !isAdmin)) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#0F1F4B] to-[#1E3A8A] flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-8 space-y-6">
@@ -689,7 +758,7 @@ export function AdminPanel({
           {userEmail && !isAdmin ? (
             <div className="space-y-4">
               <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-xs text-red-700">
-                La cuenta <strong>{userEmail}</strong> no figura en la tabla <code className="font-mono">admin_users</code> de Supabase.
+                La cuenta <strong>{userEmail}</strong> no tiene permisos de administrador asignados.
               </div>
               <button
                 type="button"
@@ -778,10 +847,19 @@ export function AdminPanel({
           <div className="flex items-center gap-2.5 min-w-0">
             <img src={logoUrl} alt="El Ingenio" className="h-9 sm:h-11 w-auto shrink-0" />
             <div className="min-w-0">
-              <div className="font-display text-sm sm:text-lg font-bold text-[#1E3A8A] truncate">
-                Admin · El Ingenio
+              <div className="flex items-center gap-2">
+                <div className="font-display text-sm sm:text-lg font-bold text-[#1E3A8A] truncate">
+                  Panel de Gestión · El Ingenio
+                </div>
+                {!configured && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#5FA82E]/30 text-[10px] font-bold text-[#2F6F16] whitespace-nowrap">
+                    Catálogo en vivo
+                  </span>
+                )}
               </div>
-              <div className="text-[10px] sm:text-xs text-[#64748B] truncate">{userEmail}</div>
+              <div className="text-[10px] sm:text-xs text-[#64748B] truncate">
+                {userEmail || 'Administración comercial'}
+              </div>
             </div>
           </div>
 
@@ -789,19 +867,21 @@ export function AdminPanel({
             <button
               type="button"
               onClick={onBackToStore}
-              className="px-3 py-1.5 rounded-xl border border-[#1E3A8A]/20 text-[#1E3A8A] text-xs font-semibold hover:bg-[#F3EFE6] flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-[#1E3A8A] text-white text-xs font-semibold hover:bg-[#172D6B] flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Ver tienda</span>
+              <span>Ver tienda</span>
             </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="px-3 py-1.5 rounded-xl bg-[#1E3A8A]/8 text-[#1E3A8A] text-xs font-semibold hover:bg-red-50 hover:text-red-700 flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Salir</span>
-            </button>
+            {configured && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="px-3 py-1.5 rounded-xl bg-[#1E3A8A]/8 text-[#1E3A8A] text-xs font-semibold hover:bg-red-50 hover:text-red-700 flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Salir</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -877,7 +957,61 @@ export function AdminPanel({
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+        {/* Resumen ejecutivo para vista de negocio */}
+        <section
+          aria-label="Resumen comercial"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+        >
+          <div className="bg-white rounded-2xl border border-[#1E3A8A]/10 p-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#64748B]">
+              <span>Productos activos</span>
+              <Package className="w-4 h-4 text-[#1E3A8A]" />
+            </div>
+            <div className="mt-2 font-display text-2xl font-bold text-[#1E3A8A] tabular-nums">
+              {visibleProductsCount}{' '}
+              <span className="text-xs font-sans font-medium text-[#64748B]">
+                / {products.length} total
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#1E3A8A]/10 p-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#64748B]">
+              <span>Pedidos registrados</span>
+              <ShoppingBag className="w-4 h-4 text-[#D4A017]" />
+            </div>
+            <div className="mt-2 font-display text-2xl font-bold text-[#1E3A8A] tabular-nums flex items-baseline gap-2">
+              <span>{orders.length}</span>
+              {pendingOrdersCount > 0 && (
+                <span className="text-[11px] font-sans font-semibold text-[#9A6E04]">
+                  {pendingOrdersCount} por verificar
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#1E3A8A]/10 p-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#64748B]">
+              <span>Ventas acumuladas</span>
+              <TrendingUp className="w-4 h-4 text-[#5FA82E]" />
+            </div>
+            <div className="mt-2 font-display text-2xl font-bold text-[#2F6F16] tabular-nums">
+              {formatPrice(activeSalesTotal)}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#1E3A8A]/10 p-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#64748B]">
+              <span>Envío gratis desde</span>
+              <Truck className="w-4 h-4 text-[#1E3A8A]" />
+            </div>
+            <div className="mt-2 font-display text-2xl font-bold text-[#1E3A8A] tabular-nums">
+              {formatPrice(settingsForm.freeShippingThreshold)}
+            </div>
+          </div>
+        </section>
+
         {/* ================================================================ */}
         {/* TAB 1: PRODUCTOS                                                 */}
         {/* ================================================================ */}
@@ -909,15 +1043,17 @@ export function AdminPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSeedInitialCatalog}
-                  disabled={seedingCatalog}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#D4A017]/50 bg-[#FEF7E0] hover:bg-[#FDE68A]/70 text-[#9A6E04] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{seedingCatalog ? 'Importando...' : 'Importar catálogo base'}</span>
-                </button>
+                {configured && (
+                  <button
+                    type="button"
+                    onClick={handleSeedInitialCatalog}
+                    disabled={seedingCatalog}
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#D4A017]/50 bg-[#FEF7E0] hover:bg-[#FDE68A]/70 text-[#9A6E04] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{seedingCatalog ? 'Importando...' : 'Importar catálogo base'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -932,17 +1068,17 @@ export function AdminPanel({
 
             {loadingProducts ? (
               <div className="bg-white rounded-2xl p-10 text-center text-sm text-[#64748B]">
-                Cargando productos de Supabase...
+                Cargando catálogo de productos...
               </div>
             ) : products.length === 0 ? (
               <div className="bg-white rounded-2xl border border-[#1E3A8A]/10 p-8 sm:p-10 text-center space-y-4">
                 <Package className="w-10 h-10 text-[#1E3A8A]/35 mx-auto" />
                 <div>
                   <h2 className="font-display text-xl font-bold text-[#1E3A8A]">
-                    Tu tabla de productos está vacía
+                    No hay productos cargados aún
                   </h2>
                   <p className="text-xs sm:text-sm text-[#475569] mt-1 max-w-md mx-auto">
-                    Presiona el botón para importar automáticamente todos los quesos, yogures, lácteos y cortes de trucha actuales a Supabase.
+                    Importa automáticamente todos tus quesos, yogures, lácteos y cortes de trucha con un clic o crea uno nuevo.
                   </p>
                 </div>
                 <button
@@ -951,7 +1087,7 @@ export function AdminPanel({
                   disabled={seedingCatalog}
                   className="px-5 py-3 rounded-xl bg-[#1E3A8A] text-white text-sm font-bold cursor-pointer"
                 >
-                  {seedingCatalog ? 'Importando catálogo...' : `Importar ${defaultProducts.length} productos ahora`}
+                  {seedingCatalog ? 'Importando catálogo...' : `Cargar ${defaultProducts.length} productos ahora`}
                 </button>
               </div>
             ) : (
