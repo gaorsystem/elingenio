@@ -1,21 +1,3 @@
-/**
- * ============================================================================
- * EL INGENIO DEL VALLE AZUL — TIENDA ONLINE Y CATÁLOGO VIRTUAL 2026
- * ============================================================================
- * CONFIGURACIÓN RÁPIDA DE WHATSAPP Y YAPE:
- * Cambia WHATSAPP_NUMBER (código de país 51 + 9 dígitos sin espacios) y
- * YAPE_NUMBER / YAPE_HOLDER para actualizar el número de pedidos y pagos Yape.
- */
-const WHATSAPP_NUMBER = '51983334986';
-const YAPE_NUMBER = '983334986';
-const YAPE_NUMBER_DISPLAY = '983 334 986';
-const YAPE_HOLDER = 'El Ingenio del Valle Azul';
-// Opcional: coloca aquí la ruta o URL de tu imagen QR oficial de Yape (ej. '/yape-qr.png')
-const YAPE_QR_IMAGE: string | null = null;
-
-const SHIPPING_COST = 25;
-const FREE_SHIPPING_THRESHOLD = 700;
-
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
@@ -31,6 +13,7 @@ import {
   Heart,
   Info,
   LayoutGrid,
+  Lock,
   Mail,
   MapPin,
   Medal,
@@ -52,6 +35,41 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { AdminPanel } from './components/AdminPanel';
+import {
+  createOrderRecord,
+  fetchLiveProducts,
+  fetchStoreSettings,
+  isSupabaseConfigured,
+} from './lib/supabase';
+import {
+  CATEGORIES,
+  WHOLESALE_RULES,
+  formatPrice,
+  formatYapeDisplay,
+  getWholesaleGroup,
+  parseWeightKg,
+  type BadgeLabel,
+  type CategoryName,
+  type IgvOption,
+  type NutritionInfo,
+  type OrderItemSnapshot,
+  type OrderMode,
+  type ProductItem,
+  type ProductVariant,
+  type StoreSettings,
+  type VoucherType,
+  type WholesaleGroupId,
+} from './types/store';
+
+const DEFAULT_SETTINGS: StoreSettings = {
+  whatsappNumber: '51983334986',
+  yapeNumber: '983334986',
+  yapeHolder: 'El Ingenio del Valle Azul',
+  yapeQrImage: null,
+  shippingCost: 25,
+  freeShippingThreshold: 700,
+};
 
 // ============================================================================
 // IMÁGENES POR CATEGORÍA (reemplaza cualquier URL aquí o por producto)
@@ -72,31 +90,6 @@ const IMAGES = {
   mantequilla: '/src/assets/images/mantequilla_manjar_artesanal_1795719837742.jpg',
   trucha: '/src/assets/images/trucha_andina_1795714398529.jpg',
 };
-
-type CategoryName =
-  | 'Quesos frescos'
-  | 'Quesos madurados'
-  | 'Quesos innovadores'
-  | 'Untables'
-  | 'Láminas'
-  | 'Yogures'
-  | 'Griego y Kéfir'
-  | 'Leche'
-  | 'Mantequilla y manjar'
-  | 'Trucha';
-
-type BadgeLabel = 'Premiado' | 'Nuevo' | 'Más vendido' | 'Sin azúcar añadida';
-
-type WholesaleGroupId =
-  | 'frescos'
-  | 'madurados'
-  | 'yogures_1k'
-  | 'yogures_250'
-  | 'griego'
-  | 'kefir'
-  | 'leche'
-  | 'mantequilla'
-  | 'manjar';
 
 /**
  * ============================================================================
@@ -227,11 +220,6 @@ const PRODUCT_ENTRIES: RawProductTuple[] = [
 // ============================================================================
 // METADATOS Y DESCRIPCIONES DEL CATÁLOGO
 // ============================================================================
-interface NutritionInfo {
-  protein: string;
-  fat: string;
-  calcium: string;
-}
 
 interface ProductDetailMeta {
   image: string;
@@ -825,93 +813,8 @@ function getProductNutrition(name: string, category: CategoryName): NutritionInf
 }
 
 // ============================================================================
-// NORMALIZACIÓN DEL CATÁLOGO Y REGLAS MAYORISTAS
+// NORMALIZACIÓN DEL CATÁLOGO BASE
 // ============================================================================
-interface ProductVariant {
-  id: string;
-  presentation: string;
-  priceSinIgv: number | null;
-  priceConIgv: number | null;
-  priceMenor: number | null;
-  unitWeightKg: number;
-  wholesaleGroup: WholesaleGroupId | null;
-}
-
-interface ProductItem {
-  id: string;
-  name: string;
-  category: CategoryName;
-  image: string;
-  badge?: BadgeLabel;
-  awardNote?: string;
-  shortDesc: string;
-  fullDesc: string;
-  uses: string[];
-  shelfLife: string;
-  packaging: string;
-  registroSanitario?: string;
-  pairings: string[];
-  isUniquePrice?: boolean;
-  nutrition: NutritionInfo;
-  variants: ProductVariant[];
-}
-
-function parseWeightKg(presentation: string): number {
-  const lower = presentation.toLowerCase();
-  const kgMatch = lower.match(/([\d.]+)\s*kg/);
-  if (kgMatch) return parseFloat(kgMatch[1]);
-  const gMatch = lower.match(/([\d.]+)\s*g/);
-  if (gMatch) return parseFloat(gMatch[1]) / 1000;
-  return 0;
-}
-
-function getWholesaleGroup(category: CategoryName, name: string, presentation: string): WholesaleGroupId | null {
-  if (category === 'Quesos frescos' || category === 'Untables') return 'frescos';
-  if (category === 'Quesos madurados' || category === 'Quesos innovadores' || category === 'Láminas') {
-    return 'madurados';
-  }
-  if (category === 'Yogures') {
-    return presentation.toLowerCase().includes('250') ? 'yogures_250' : 'yogures_1k';
-  }
-  if (category === 'Griego y Kéfir') {
-    return name.toLowerCase().includes('kéfir') ? 'kefir' : 'griego';
-  }
-  if (category === 'Leche') return 'leche';
-  if (category === 'Mantequilla y manjar') {
-    return name.toLowerCase().includes('manjar') ? 'manjar' : 'mantequilla';
-  }
-  return null;
-}
-
-const WHOLESALE_RULES: Record<
-  WholesaleGroupId,
-  { label: string; min: number; unit: 'kg' | 'und' }
-> = {
-  frescos: { label: 'quesos frescos', min: 10, unit: 'kg' },
-  madurados: { label: 'quesos madurados', min: 6, unit: 'kg' },
-  yogures_1k: { label: 'yogures 1 kg', min: 20, unit: 'und' },
-  yogures_250: { label: 'yogures 250 ml', min: 20, unit: 'und' },
-  griego: { label: 'yogurt griego', min: 12, unit: 'und' },
-  kefir: { label: 'kéfir', min: 12, unit: 'und' },
-  leche: { label: 'leche fresca', min: 12, unit: 'und' },
-  mantequilla: { label: 'mantequilla / ghee', min: 6, unit: 'und' },
-  manjar: { label: 'manjar blanco', min: 6, unit: 'und' },
-};
-
-const CATEGORIES: ('Todos' | CategoryName)[] = [
-  'Todos',
-  'Quesos frescos',
-  'Quesos madurados',
-  'Quesos innovadores',
-  'Untables',
-  'Láminas',
-  'Yogures',
-  'Griego y Kéfir',
-  'Leche',
-  'Mantequilla y manjar',
-  'Trucha',
-];
-
 function buildProducts(): ProductItem[] {
   const map = new Map<string, ProductItem>();
 
@@ -955,7 +858,7 @@ function buildProducts(): ProductItem[] {
   return Array.from(map.values());
 }
 
-const PRODUCTS: ProductItem[] = buildProducts();
+const DEFAULT_PRODUCTS: ProductItem[] = buildProducts();
 
 // ============================================================================
 // DATOS DE PREMIOS Y PREGUNTAS FRECUENTES
@@ -1039,10 +942,6 @@ const FAQS = [
 // ============================================================================
 // TIPOS Y UTILIDADES DEL CARRITO (EN MEMORIA DE SESIÓN)
 // ============================================================================
-type OrderMode = 'MAYOR' | 'MENOR';
-type IgvOption = 'CON_IGV' | 'SIN_IGV';
-type VoucherType = 'Boleta' | 'Factura' | 'Sin comprobante';
-
 interface CartItem {
   variantId: string;
   productId: string;
@@ -1078,10 +977,6 @@ function writeSessionCart(items: CartItem[]) {
   } catch {
     // Ignorar si sessionStorage no está disponible
   }
-}
-
-function formatPrice(val: number): string {
-  return `S/ ${val.toFixed(2)}`;
 }
 
 function formatQtyMeasure(val: number, unit: 'kg' | 'und'): string {
@@ -1299,9 +1194,13 @@ function loadImageElement(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-async function downloadBusinessQRPoster(mode: QRTargetMode) {
+async function downloadBusinessQRPoster(
+  mode: QRTargetMode,
+  whatsappNumber: string,
+  yapeDisplay: string
+) {
   const storeUrl = getStoreBaseUrl();
-  const targetUrl = mode === 'store' ? storeUrl : `https://wa.me/${WHATSAPP_NUMBER}`;
+  const targetUrl = mode === 'store' ? storeUrl : `https://wa.me/${whatsappNumber}`;
   const headline =
     mode === 'store' ? 'ESCANEA Y PIDE ONLINE' : 'ESCANEA Y ESCRÍBENOS POR WHATSAPP';
   const subline =
@@ -1383,7 +1282,7 @@ async function downloadBusinessQRPoster(mode: QRTargetMode) {
 
   ctx.fillStyle = '#475569';
   ctx.font = '500 24px sans-serif';
-  ctx.fillText(`WhatsApp y Yape: ${YAPE_NUMBER_DISPLAY} · Ingenio, Huancayo`, 540, 1292);
+  ctx.fillText(`WhatsApp y Yape: ${yapeDisplay} · Ingenio, Huancayo`, 540, 1292);
 
   ctx.fillStyle = '#64748B';
   ctx.font = '500 20px sans-serif';
@@ -1398,14 +1297,22 @@ async function downloadBusinessQRPoster(mode: QRTargetMode) {
   link.click();
 }
 
-function BusinessQRCard({ compact = false }: { compact?: boolean }) {
+function BusinessQRCard({
+  compact = false,
+  whatsappNumber,
+  yapeDisplay,
+}: {
+  compact?: boolean;
+  whatsappNumber: string;
+  yapeDisplay: string;
+}) {
   const [qrMode, setQrMode] = useState<QRTargetMode>('store');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [linkCopied, setLinkCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   const storeUrl = getStoreBaseUrl();
-  const activeUrl = qrMode === 'store' ? storeUrl : `https://wa.me/${WHATSAPP_NUMBER}`;
+  const activeUrl = qrMode === 'store' ? storeUrl : `https://wa.me/${whatsappNumber}`;
 
   useEffect(() => {
     let active = true;
@@ -1465,7 +1372,7 @@ function BusinessQRCard({ compact = false }: { compact?: boolean }) {
   const handleDownload = async () => {
     setDownloading(true);
     try {
-      await downloadBusinessQRPoster(qrMode);
+      await downloadBusinessQRPoster(qrMode, whatsappNumber, yapeDisplay);
     } finally {
       setDownloading(false);
     }
@@ -2002,7 +1909,16 @@ function SplashScreen({ onFinish }: { onFinish: () => void }) {
 // COMPONENTE PRINCIPAL
 // ============================================================================
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') === '/admin' : false
+  );
+  const [showSplash, setShowSplash] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') !== '/admin' : true
+  );
+
+  const [catalogProducts, setCatalogProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [storeSettings, setStoreSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
+
   const [mode, setMode] = useState<OrderMode>('MENOR');
   const [selectedCategory, setSelectedCategory] = useState<'Todos' | CategoryName>('Todos');
   const [searchQuery, setSearchQuery] = useState('');
@@ -2032,6 +1948,8 @@ export default function App() {
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [yapeCopied, setYapeCopied] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [lastOrderCode, setLastOrderCode] = useState<string | null>(null);
   const [confirmedWhatsAppUrl, setConfirmedWhatsAppUrl] = useState<string | null>(null);
 
   const pwa = usePWAInstall();
@@ -2062,6 +1980,58 @@ export default function App() {
   };
 
   const catalogRef = useRef<HTMLElement | null>(null);
+
+  const yapeDisplay = useMemo(
+    () => formatYapeDisplay(storeSettings.yapeNumber),
+    [storeSettings.yapeNumber]
+  );
+
+  // Navegación SPA entre tienda ('/') y panel admin ('/admin')
+  useEffect(() => {
+    const onPopState = () => {
+      const admin = window.location.pathname.replace(/\/+$/, '') === '/admin';
+      setIsAdminRoute(admin);
+      if (admin) setShowSplash(false);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateTo = (path: '/' | '/admin') => {
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    const admin = path === '/admin';
+    setIsAdminRoute(admin);
+    if (admin) setShowSplash(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Cargar catálogo y configuración en vivo desde Supabase (con respaldo local)
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    let mounted = true;
+    (async () => {
+      try {
+        const [liveProducts, liveSettings] = await Promise.all([
+          fetchLiveProducts(false),
+          fetchStoreSettings(),
+        ]);
+        if (!mounted) return;
+        if (liveProducts && liveProducts.length > 0) {
+          setCatalogProducts(liveProducts);
+        }
+        if (liveSettings) {
+          setStoreSettings(liveSettings);
+        }
+      } catch {
+        // Mantener respaldo local si Supabase aún no está inicializado
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // En MAYOR el comprobante "Sin comprobante" usa la tarifa sin IGV solo al confirmar en checkout;
   // en catálogo siempre se muestran precios finales.
@@ -2103,7 +2073,7 @@ export default function App() {
   // Filtrado y ordenamiento de productos
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = PRODUCTS.filter((p) => {
+    const list = catalogProducts.filter((p) => {
       if (selectedCategory !== 'Todos' && p.category !== selectedCategory) return false;
       if (!q) return true;
       return (
@@ -2148,7 +2118,7 @@ export default function App() {
       });
     }
     return list;
-  }, [selectedCategory, searchQuery, sortBy, selectedVariants, mode]);
+  }, [catalogProducts, selectedCategory, searchQuery, sortBy, selectedVariants, mode]);
 
   // Acciones del carrito
   const addToCart = (product: ProductItem, variantIdx: number, qty: number) => {
@@ -2197,7 +2167,7 @@ export default function App() {
       'Queso Gourmet Ingenio (trucha ahumada y romero)',
     ];
     comboNames.forEach((name) => {
-      const prod = PRODUCTS.find((p) => p.name === name);
+      const prod = catalogProducts.find((p) => p.name === name);
       if (prod) {
         const idx300 = prod.variants.findIndex((v) => v.presentation.includes('300'));
         addToCart(prod, idx300 >= 0 ? idx300 : 0, 1);
@@ -2266,11 +2236,14 @@ export default function App() {
       };
     });
 
-    const isFreeShipping = subtotal > FREE_SHIPPING_THRESHOLD;
-    const shipping = cart.length === 0 ? 0 : isFreeShipping ? 0 : SHIPPING_COST;
+    const isFreeShipping = subtotal > storeSettings.freeShippingThreshold;
+    const shipping = cart.length === 0 ? 0 : isFreeShipping ? 0 : storeSettings.shippingCost;
     const total = subtotal + shipping;
-    const missingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal);
-    const freeShippingPct = Math.min(100, (subtotal / FREE_SHIPPING_THRESHOLD) * 100);
+    const missingForFreeShipping = Math.max(0, storeSettings.freeShippingThreshold - subtotal);
+    const freeShippingPct =
+      storeSettings.freeShippingThreshold > 0
+        ? Math.min(100, (subtotal / storeSettings.freeShippingThreshold) * 100)
+        : 100;
 
     return {
       subtotal,
@@ -2282,7 +2255,7 @@ export default function App() {
       freeShippingPct,
       wholesaleProgress,
     };
-  }, [cart, mode, effectiveCartIgvOption]);
+  }, [cart, mode, effectiveCartIgvOption, storeSettings]);
 
   const openCartAtStep = (step: 'cart' | 'checkout' = 'cart') => {
     setFormError(null);
@@ -2292,12 +2265,12 @@ export default function App() {
 
   const copyYapeNumber = async () => {
     try {
-      await navigator.clipboard.writeText(YAPE_NUMBER);
+      await navigator.clipboard.writeText(storeSettings.yapeNumber);
       setYapeCopied(true);
       setTimeout(() => setYapeCopied(false), 2600);
     } catch {
       const temp = document.createElement('input');
-      temp.value = YAPE_NUMBER;
+      temp.value = storeSettings.yapeNumber;
       document.body.appendChild(temp);
       temp.select();
       document.execCommand('copy');
@@ -2307,7 +2280,7 @@ export default function App() {
     }
   };
 
-  const buildWhatsAppUrl = (): string => {
+  const buildWhatsAppUrl = (orderCode?: string): string => {
     const lines = cart.map((item) => {
       const unitPrice = resolveUnitPrice(item, mode, effectiveCartIgvOption);
       const lineTotal = unitPrice !== null ? formatPrice(unitPrice * item.quantity) : 'Consultar precio';
@@ -2335,11 +2308,15 @@ export default function App() {
       : formatPrice(cartSummary.total);
 
     const paymentLine = cartSummary.hasConsultItems
-      ? `Pago: Yape al ${YAPE_NUMBER_DISPLAY} (En breve me envían el precio confirmado de mi pedido para enviar el pago)`
-      : `Pago: Yape al ${YAPE_NUMBER_DISPLAY} (En breve envío el pago o captura del pago)`;
+      ? `Pago: Yape al ${yapeDisplay} (En breve me envían el precio confirmado de mi pedido para enviar el pago)`
+      : `Pago: Yape al ${yapeDisplay} (En breve envío el pago o captura del pago)`;
+
+    const headerLine = orderCode
+      ? `Hola El Ingenio, quiero confirmar mi pedido ${orderCode} (${mode}):`
+      : `Hola El Ingenio, quiero confirmar este pedido (${mode}):`;
 
     const msgParts = [
-      `Hola El Ingenio, quiero confirmar este pedido (${mode}):`,
+      headerLine,
       ...lines,
       `Subtotal: ${subtotalStr}`,
       `Envío: ${shippingStr}`,
@@ -2354,11 +2331,13 @@ export default function App() {
       msgParts.push(`Observaciones: ${notes.trim()}`);
     }
 
-    return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msgParts.join('\n'))}`;
+    return `https://wa.me/${storeSettings.whatsappNumber}?text=${encodeURIComponent(msgParts.join('\n'))}`;
   };
 
-  const handleCheckoutSubmit = (e: React.FormEvent) => {
+  const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingOrder) return;
+
     if (cart.length === 0) {
       setFormError('Agrega al menos un producto antes de confirmar tu pedido.');
       return;
@@ -2372,7 +2351,45 @@ export default function App() {
       return;
     }
     setFormError(null);
-    const waUrl = buildWhatsAppUrl();
+    setIsSubmittingOrder(true);
+
+    let generatedCode: string | undefined;
+    try {
+      const orderItems: OrderItemSnapshot[] = cart.map((item) => {
+        const unitPrice = resolveUnitPrice(item, mode, effectiveCartIgvOption);
+        return {
+          variantId: item.variantId,
+          productName: item.productName,
+          presentation: item.presentation,
+          quantity: item.quantity,
+          unitPrice,
+          lineTotal: unitPrice !== null ? Number((unitPrice * item.quantity).toFixed(2)) : null,
+        };
+      });
+
+      const res = await createOrderRecord({
+        customerName,
+        customerPhone,
+        customerAddress,
+        orderMode: mode,
+        voucherType,
+        rucNumber: voucherType === 'Factura' ? rucNumber.trim() : null,
+        notes: notes.trim() || null,
+        items: orderItems,
+        subtotal: cartSummary.subtotal,
+        shipping: cartSummary.shipping,
+        total: cartSummary.total,
+        hasConsultItems: cartSummary.hasConsultItems,
+      });
+      generatedCode = res.orderCode;
+      setLastOrderCode(res.orderCode);
+    } catch {
+      // No bloquear WhatsApp si la red falla
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+
+    const waUrl = buildWhatsAppUrl(generatedCode);
     setConfirmedWhatsAppUrl(waUrl);
     setCartStep('confirmed');
     const link = document.createElement('a');
@@ -2389,7 +2406,7 @@ export default function App() {
   };
 
   const openPairingProduct = (targetName: string) => {
-    const found = PRODUCTS.find((p) => p.name === targetName);
+    const found = catalogProducts.find((p) => p.name === targetName);
     if (found) openModal(found);
   };
 
@@ -2437,6 +2454,24 @@ export default function App() {
     const id = tab === 'catalogo' ? 'catalogo' : tab === 'premios' ? 'premios' : 'tabla-quesos';
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  if (isAdminRoute) {
+    return (
+      <AdminPanel
+        logoUrl={LOGO_URL}
+        defaultProducts={DEFAULT_PRODUCTS}
+        defaultSettings={DEFAULT_SETTINGS}
+        onBackToStore={() => navigateTo('/')}
+        onCatalogSynced={(syncedProducts) => {
+          const activeOnly = syncedProducts.filter((p) => p.active !== false);
+          if (activeOnly.length > 0) {
+            setCatalogProducts(activeOnly);
+          }
+        }}
+        onSettingsUpdated={(updated) => setStoreSettings(updated)}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#172554] overflow-x-hidden pb-[calc(74px+env(safe-area-inset-bottom))] md:pb-0">
@@ -2677,7 +2712,7 @@ export default function App() {
           </div>
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#1E3A8A]/10 text-[11px] font-medium text-[#1E3A8A] whitespace-nowrap shrink-0">
             <Truck className="w-3.5 h-3.5 text-[#1E3A8A]" />
-            <span>Envío gratis &gt; S/ {FREE_SHIPPING_THRESHOLD}</span>
+            <span>Envío gratis &gt; S/ {storeSettings.freeShippingThreshold}</span>
           </div>
         </div>
       </section>
@@ -2819,7 +2854,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const star = PRODUCTS.find((p) =>
+                      const star = catalogProducts.find((p) =>
                         p.name.includes('Queso Gourmet Ingenio')
                       );
                       if (star) openModal(star);
@@ -2967,7 +3002,7 @@ export default function App() {
                   </span>
                 </div>
                 <span className="text-[11px] sm:text-xs font-semibold text-[#5FA82E] whitespace-nowrap">
-                  Envío gratis &gt; S/ {FREE_SHIPPING_THRESHOLD}
+                  Envío gratis &gt; S/ {storeSettings.freeShippingThreshold}
                 </span>
               </div>
             )}
@@ -3009,7 +3044,7 @@ export default function App() {
                   const mayorSinIgvPrice =
                     mode === 'MAYOR' && !product.isUniquePrice ? activeVariant.priceSinIgv : null;
 
-                  const whatsappQuoteHref = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+                  const whatsappQuoteHref = `https://wa.me/${storeSettings.whatsappNumber}?text=${encodeURIComponent(
                     `Hola El Ingenio, quisiera consultar el precio (${mode}) de: ${product.name} (${activeVariant.presentation}).`
                   )}`;
 
@@ -3464,7 +3499,10 @@ export default function App() {
             </div>
 
             <div className="lg:col-span-6">
-              <BusinessQRCard />
+              <BusinessQRCard
+                whatsappNumber={storeSettings.whatsappNumber}
+                yapeDisplay={yapeDisplay}
+              />
             </div>
           </div>
         </section>
@@ -3542,13 +3580,13 @@ export default function App() {
               <span>(01) 900 1879</span>
             </a>
             <a
-              href={`https://wa.me/${WHATSAPP_NUMBER}`}
+              href={`https://wa.me/${storeSettings.whatsappNumber}`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2 hover:text-[#86D957] transition-colors"
             >
               <MessageCircle className="w-4 h-4 text-[#5FA82E]" />
-              <span>983 334 986 (Lima / Pedidos WhatsApp)</span>
+              <span>{yapeDisplay} (Lima / Pedidos WhatsApp)</span>
             </a>
             <a
               href="mailto:elingeniodelvalleazul@gmail.com"
@@ -3567,14 +3605,27 @@ export default function App() {
             </div>
             <div className="flex items-start gap-2">
               <Truck className="w-4 h-4 text-[#D4A017] shrink-0 mt-0.5" />
-              <span>Entrega en 2 a 4 días hábiles · Envío gratis &gt; S/ {FREE_SHIPPING_THRESHOLD}</span>
+              <span>
+                Entrega en 2 a 4 días hábiles · Envío gratis &gt; S/{' '}
+                {storeSettings.freeShippingThreshold}
+              </span>
             </div>
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 pt-6 border-t border-white/10 text-xs text-white/60 flex flex-col sm:flex-row justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 pt-6 border-t border-white/10 text-xs text-white/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
           <span>© 2026 El Ingenio del Valle Azul. Todos los derechos reservados.</span>
-          <span>100% Leche de vaca de libre pastoreo</span>
+          <div className="flex items-center gap-4">
+            <span>100% Leche de vaca de libre pastoreo</span>
+            <button
+              type="button"
+              onClick={() => navigateTo('/admin')}
+              className="inline-flex items-center gap-1 text-white/55 hover:text-[#F7D774] transition-colors cursor-pointer"
+            >
+              <Lock className="w-3 h-3" />
+              <span>Panel Admin</span>
+            </button>
+          </div>
         </div>
       </footer>
 
@@ -3656,7 +3707,7 @@ export default function App() {
 
       {/* Botón flotante WhatsApp en Desktop/Tablet */}
       <a
-        href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+        href={`https://wa.me/${storeSettings.whatsappNumber}?text=${encodeURIComponent(
           'Hola El Ingenio del Valle Azul, quiero hacer una consulta sobre sus productos.'
         )}`}
         target="_blank"
@@ -3997,7 +4048,7 @@ export default function App() {
                             )} para envío gratis`}
                       </span>
                       <span className="tabular-nums text-[#64748B]">
-                        Meta S/ {FREE_SHIPPING_THRESHOLD}
+                        Meta S/ {storeSettings.freeShippingThreshold}
                       </span>
                     </div>
                     <div className="h-2 w-full bg-[#F3EFE6] rounded-full overflow-hidden">
@@ -4304,9 +4355,9 @@ export default function App() {
 
                       <div className="bg-white rounded-xl p-3.5 border border-[#742284]/15 flex items-center gap-3.5">
                         {/* Tarjeta visual de QR oficial o código rápido */}
-                        {YAPE_QR_IMAGE ? (
+                        {storeSettings.yapeQrImage ? (
                           <img
-                            src={YAPE_QR_IMAGE}
+                            src={storeSettings.yapeQrImage}
                             alt="Código QR Yape El Ingenio del Valle Azul"
                             className="w-20 h-20 rounded-xl object-contain border border-[#742284]/20 shrink-0 bg-white p-1"
                           />
@@ -4321,10 +4372,10 @@ export default function App() {
 
                         <div className="flex-1 min-w-0">
                           <div className="text-[11px] text-[#64748B] truncate">
-                            Titular: <strong className="text-[#172554]">{YAPE_HOLDER}</strong>
+                            Titular: <strong className="text-[#172554]">{storeSettings.yapeHolder}</strong>
                           </div>
                           <div className="text-xl font-bold tracking-wide text-[#5F1D6D] tabular-nums mt-0.5">
-                            {YAPE_NUMBER_DISPLAY}
+                            {yapeDisplay}
                           </div>
 
                           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -4350,9 +4401,9 @@ export default function App() {
                               )}
                             </button>
 
-                            {!YAPE_QR_IMAGE && (
+                            {!storeSettings.yapeQrImage && (
                               <a
-                                href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+                                href={`https://wa.me/${storeSettings.whatsappNumber}?text=${encodeURIComponent(
                                   `Hola El Ingenio, por favor envíame tu imagen QR de Yape para pagar mi pedido (${
                                     cartSummary.hasConsultItems && cartSummary.subtotal === 0
                                       ? 'precio por confirmar'
@@ -4401,10 +4452,15 @@ export default function App() {
                   <button
                     type="submit"
                     form="checkout-form"
-                    className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EB857] text-white font-bold text-sm sm:text-base shadow-md flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+                    disabled={isSubmittingOrder}
+                    className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-[#25D366] hover:bg-[#1EB857] disabled:opacity-65 text-white font-bold text-sm sm:text-base shadow-md flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
                   >
                     <MessageCircle className="w-5 h-5" />
-                    <span>Confirmar pedido y enviar por WhatsApp</span>
+                    <span>
+                      {isSubmittingOrder
+                        ? 'Registrando pedido...'
+                        : 'Confirmar pedido y enviar por WhatsApp'}
+                    </span>
                   </button>
                 </div>
               </>
@@ -4416,6 +4472,11 @@ export default function App() {
                 <div className="w-16 h-16 rounded-full bg-[#ECFDF5] text-[#5FA82E] flex items-center justify-center">
                   <Check className="w-8 h-8" />
                 </div>
+                {lastOrderCode && (
+                  <span className="px-3 py-1 rounded-lg bg-[#F3EFE6] border border-[#1E3A8A]/15 text-xs font-bold text-[#1E3A8A] tabular-nums">
+                    Pedido {lastOrderCode}
+                  </span>
+                )}
                 <h3 className="font-display text-2xl font-bold text-[#1E3A8A]">
                   {cartSummary.hasConsultItems
                     ? '¡Pedido enviado! En breve enviamos el precio de tu pedido'
@@ -4426,12 +4487,12 @@ export default function App() {
                     <>
                       Recibimos tu solicitud con productos por confirmar.{' '}
                       <strong>En breve enviamos el precio de tu pedido</strong> por WhatsApp junto con la confirmación para tu pago por Yape al{' '}
-                      <strong>{YAPE_NUMBER_DISPLAY}</strong>.
+                      <strong>{yapeDisplay}</strong>.
                     </>
                   ) : (
                     <>
                       Hemos preparado el detalle de tu compra indicando tu pago por Yape al{' '}
-                      <strong>{YAPE_NUMBER_DISPLAY}</strong> y que en breve enviarás la captura o confirmación del pago.
+                      <strong>{yapeDisplay}</strong> y que en breve enviarás la captura o confirmación del pago.
                     </>
                   )}
                 </p>
@@ -4550,7 +4611,11 @@ export default function App() {
               </div>
 
               {appModalTab === 'qr' ? (
-                <BusinessQRCard compact />
+                <BusinessQRCard
+                  compact
+                  whatsappNumber={storeSettings.whatsappNumber}
+                  yapeDisplay={yapeDisplay}
+                />
               ) : (
                 <div className="space-y-4">
                   <div className="bg-white rounded-2xl border border-[#1E3A8A]/12 p-4 sm:p-5 space-y-3">
